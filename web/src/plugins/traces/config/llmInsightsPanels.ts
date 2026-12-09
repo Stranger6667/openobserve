@@ -156,23 +156,35 @@ export const usageSpanFilter = (columns: string[]): string =>
   `(${columns.map((c) => `${c} IS NOT NULL`).join(" OR ")})`;
 
 /**
+ * Errored spans of LLM traces (traces that hold an LLM span); `scope` is an ` AND (…)` suffix, as `{{scope}}` renders.
+ * The scope picks the trace, not the span: the error is often on a child span with no gen_ai attributes.
+ */
+export const llmTraceErrorFilter = (stream = "{{stream}}", scope = "{{scope}}"): string =>
+  `span_status = 'ERROR' AND trace_id IN (SELECT trace_id FROM ${stream} WHERE ${LLM_SPAN_FILTER}${scope})`;
+
+/**
  * Agent-only traces judged whole (not per bucket) so they never count twice; `first_ts` because `_timestamp` cannot be aliased.
  * Only usage-carrying spans are read, so `first_ts` is the trace's first usage span, not its first span.
  */
-function agentOnlyTracesSql(columns: Array<[string, string]>, havingColumn: string): string {
+export function agentOnlyTracesSql(
+  columns: Array<[string, string]>,
+  havingColumns: string[],
+  stream = "{{stream}}",
+  scope = "{{scope}}",
+): string {
   const projected = columns.map(([col, alias]) => `${agentFallbackUsage(col)} as ${alias}`);
-  const usageColumns = [...new Set([...columns.map(([col]) => col), havingColumn])];
+  const usageColumns = [...new Set([...columns.map(([col]) => col), ...havingColumns])];
   return `
     SELECT trace_id, MIN(_timestamp) as first_ts, ${projected.join(", ")}
-    FROM {{stream}}
-    WHERE trace_id IS NOT NULL AND ${usageSpanFilter(usageColumns)}{{scope}}
+    FROM ${stream}
+    WHERE trace_id IS NOT NULL AND ${usageSpanFilter(usageColumns)}${scope}
     GROUP BY trace_id
-    HAVING ${agentFallbackUsage(havingColumn)} > 0`;
+    HAVING ${havingColumns.map((col) => `${agentFallbackUsage(col)} > 0`).join(" OR ")}`;
 }
 
 export const LLM_INSIGHTS_PANELS: LLMPanelDef[] = [
   {
-    // Counted like the KPI strip (approx_distinct trace_id) so the bars add up to the Traces tile.
+    // Counted like the KPI strip (LLM traces, approx_distinct trace_id) so the bars agree with the Traces tile.
     id: "traces-over-time",
     titleKey: "aiObservability.panels.tracesOverTime.title",
     subtitleKey: "aiObservability.panels.tracesOverTime.subtitle",
@@ -182,14 +194,20 @@ export const LLM_INSIGHTS_PANELS: LLMPanelDef[] = [
     drill: {},
     alert: "failure_rate",
     query: {
-      // No LLM_SPAN_FILTER: failures land on deep child spans without gen_ai_operation_name.
+      // An errored span can fall in a later bucket than its trace's LLM spans, so OK floors at 0.
       sql: `
-        SELECT
-          histogram(_timestamp, '{{interval}}') as ts,
-          approx_distinct(trace_id) - approx_distinct(trace_id) FILTER (WHERE span_status = 'ERROR') as ok,
-          approx_distinct(trace_id) FILTER (WHERE span_status = 'ERROR') as errored
-        FROM {{stream}}
-        WHERE trace_id IS NOT NULL
+        SELECT ts, GREATEST(SUM(traces) - SUM(errored), 0) as ok, SUM(errored) as errored
+        FROM (
+          SELECT histogram(_timestamp, '{{interval}}') as ts, approx_distinct(trace_id) as traces, 0 as errored
+          FROM {{stream}}
+          WHERE ${LLM_SPAN_FILTER}{{scope}}
+          GROUP BY ts
+          UNION ALL
+          SELECT histogram(_timestamp, '{{interval}}') as ts, 0 as traces, approx_distinct(trace_id) as errored
+          FROM {{stream}}
+          WHERE ${llmTraceErrorFilter()}
+          GROUP BY ts
+        )
         GROUP BY ts
         ORDER BY ts
       `,
@@ -247,7 +265,7 @@ export const LLM_INSIGHTS_PANELS: LLMPanelDef[] = [
     layout: { colSpan: 1 },
     drill: { seriesSql: ERROR_MESSAGE_SQL, errored: true },
     query: {
-      // No LLM_SPAN_FILTER, for the same reason as traces-over-time.
+      // No LLM_SPAN_FILTER: failures land on deep child spans without gen_ai_operation_name.
       sql: `
         SELECT
           ${ERROR_MESSAGE_SQL} as message,
@@ -310,7 +328,7 @@ export const LLM_INSIGHTS_PANELS: LLMPanelDef[] = [
           GROUP BY ts, ${MODEL_FIELD}
           UNION ALL
           SELECT histogram(first_ts, '{{interval}}') as ts, {{unattributed}} as model, cost
-          FROM (${agentOnlyTracesSql([[COST_FIELD, "cost"]], COST_FIELD)})
+          FROM (${agentOnlyTracesSql([[COST_FIELD, "cost"]], [COST_FIELD])})
         )
         GROUP BY ts, model
         ORDER BY ts
@@ -349,7 +367,7 @@ export const LLM_INSIGHTS_PANELS: LLMPanelDef[] = [
               [INPUT_TOKENS_FIELD, "input_tokens"],
               [OUTPUT_TOKENS_FIELD, "output_tokens"],
             ],
-            TOTAL_TOKENS_FIELD,
+            [TOTAL_TOKENS_FIELD],
           )})
         )
         GROUP BY ts

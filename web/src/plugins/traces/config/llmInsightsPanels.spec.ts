@@ -380,9 +380,8 @@ describe("LLM_INSIGHTS_PANELS — registry invariants", () => {
     const traces = LLM_INSIGHTS_PANELS.find((p) => p.id === "traces-over-time")!;
     expect(traces.type).toBe("stacked-bar");
     const sql = compactSql(traces.query.sql);
-    const errored = "approx_distinct(trace_id) FILTER (WHERE span_status = 'ERROR')";
-    expect(sql).toContain(`approx_distinct(trace_id) - ${errored} as ok`);
-    expect(sql).toContain(`${errored} as errored`);
+    // An errored span can land in a later bucket than its trace's LLM spans, so OK floors at 0.
+    expect(sql).toContain("GREATEST(SUM(traces) - SUM(errored), 0) as ok, SUM(errored) as errored");
     expect(traces.query.measures?.map((m) => [m.field, m.errored])).toEqual([
       ["ok", false],
       ["errored", true],
@@ -399,6 +398,27 @@ describe("LLM_INSIGHTS_PANELS — registry invariants", () => {
       ["aiObservability.panels.tracesOverTime.ok", "total"],
       ["aiObservability.panels.tracesOverTime.errored", "total"],
     ]);
+  });
+
+  // A mixed stream's non-LLM traces stay out of the bars; an LLM trace is errored by any of its spans.
+  it("traces-over-time counts LLM traces, errored by any errored span of theirs", () => {
+    const traces = LLM_INSIGHTS_PANELS.find((p) => p.id === "traces-over-time")!;
+    const sql = renderPanelSql(traces.query.sql, {
+      stream: "s",
+      startTime: 0,
+      endTime: 1,
+      interval: "1 hour",
+      agentFilter: "gen_ai_agent_name = 'a'",
+    });
+    const llmSpans = "gen_ai_operation_name IS NOT NULL AND (gen_ai_agent_name = 'a')";
+    expect(sql).toContain(
+      `approx_distinct(trace_id) as traces, 0 as errored FROM "s" WHERE ${llmSpans} GROUP BY ts`,
+    );
+    // The scope picks the trace; the errored span may be a child span with no gen_ai attributes.
+    expect(sql).toContain(
+      `approx_distinct(trace_id) as errored FROM "s" WHERE span_status = 'ERROR' ` +
+        `AND trace_id IN (SELECT trace_id FROM "s" WHERE ${llmSpans}) GROUP BY ts`,
+    );
   });
 
   // What fails, by message: the rows the errors chart cannot show.
