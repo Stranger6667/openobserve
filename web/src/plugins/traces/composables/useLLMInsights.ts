@@ -18,7 +18,14 @@ import { gt } from "@/types/i18n";
 import { b64EncodeUnicode, generateTraceContext } from "@/utils/zincutils";
 import type { GenAiAgentListItem } from "@/services/gen-ai-agent-mapping.service";
 import { buildAgentTraceFilter } from "../llmAgentFilter";
-import { compactSql, LLM_SPAN_FILTER, usageSpanFilter } from "../config/llmInsightsPanels";
+import {
+  agentOnlyTracesSql,
+  compactSql,
+  LLM_SPAN_FILTER,
+  llmCallUsageSum,
+  llmTraceErrorFilter,
+  usageSpanFilter,
+} from "../config/llmInsightsPanels";
 import { traceUsageSum } from "../llmAttribution";
 import useHttpStreaming from "@/composables/useStreamingSearch";
 import { streamQueryError } from "./useLLMStreamQuery";
@@ -215,8 +222,8 @@ export function useLLMInsights() {
   }
 
   /**
-   * Totals use whole-window queries since distinct counts aren't additive across buckets:
-   * trace/error counts over every span, usage per trace over the spans that carry it.
+   * Totals use whole-window queries since distinct counts aren't additive across buckets.
+   * A trace counts when it has an LLM span; usage is summed per trace over the spans carrying it.
    */
   async function fetchSummary(
     streamName: string,
@@ -229,31 +236,60 @@ export function useLLMInsights() {
     // is a wide margin (even a 1-year window at a coarse interval stays under).
     const size = 10_000;
 
+    const stream = quoteStream(streamName);
     const scope = scopeClause(agent, streamName, extraFilter);
-    const where = scope ? `WHERE ${scope}` : "";
-    const usageColumns = ["gen_ai_usage_total_tokens", "gen_ai_usage_cost"];
-    // The usage rule (LLM calls, else agent spans) applied to each bucket's spans.
+    const andScope = scope ? ` AND (${scope})` : "";
+    const where = (spans: string) => scopeWhere(agent, streamName, extraFilter, spans);
+    const [tokens, cost] = ["gen_ai_usage_total_tokens", "gen_ai_usage_cost"];
+    const usageSpans = usageSpanFilter([tokens, cost]);
+    // One scan and no subquery, so it stays on the streaming-aggregation path; perTraceSql adds the rest.
     const mainSql = compactSql(`
       SELECT
         histogram(_timestamp) as ts,
-        COUNT(*) FILTER (WHERE gen_ai_operation_name IS NOT NULL) as request_count,
-        approx_distinct(trace_id) as trace_count,
-        approx_distinct(trace_id) FILTER (WHERE span_status = 'ERROR') as error_count,
-        ${traceUsageSum("gen_ai_usage_total_tokens")} as total_tokens,
-        ${traceUsageSum("gen_ai_usage_cost")} as total_cost,
-        COALESCE(approx_percentile_cont(duration, 0.95) FILTER (WHERE gen_ai_operation_name IS NOT NULL), 0) as p95_duration
-      FROM ${quoteStream(streamName)}
-      ${where}
+        COUNT(*) FILTER (WHERE ${LLM_SPAN_FILTER}) as request_count,
+        approx_distinct(trace_id) FILTER (WHERE ${LLM_SPAN_FILTER}) as trace_count,
+        ${llmCallUsageSum(tokens)} as llm_tokens,
+        ${llmCallUsageSum(cost)} as llm_cost,
+        COALESCE(approx_percentile_cont(duration, 0.95) FILTER (WHERE ${LLM_SPAN_FILTER}), 0) as p95_duration
+      FROM ${stream}
+      ${where(`(${LLM_SPAN_FILTER} OR ${usageSpans})`)}
       GROUP BY ts
       ORDER BY ts
     `);
-    // No LLM or usage filter: an errored span often has neither.
+    // What a bucket cannot tell from its own spans: errored LLM traces, and usage that only agent spans carry.
+    const perTraceSql = compactSql(`
+      SELECT ts, SUM(errors) as error_count, SUM(tokens) as agent_tokens, SUM(cost) as agent_cost
+      FROM (
+        SELECT histogram(_timestamp) as ts, approx_distinct(trace_id) as errors, 0 as tokens, 0 as cost
+        FROM ${stream}
+        WHERE ${llmTraceErrorFilter(stream, andScope)}
+        GROUP BY ts
+        UNION ALL
+        SELECT histogram(first_ts) as ts, 0 as errors, tokens, cost
+        FROM (${agentOnlyTracesSql(
+          [
+            [tokens, "tokens"],
+            [cost, "cost"],
+          ],
+          [tokens, cost],
+          stream,
+          andScope,
+        )})
+      )
+      GROUP BY ts
+      ORDER BY ts
+    `);
     const countsSql = compactSql(`
-      SELECT
-        approx_distinct(trace_id) as trace_count,
-        approx_distinct(trace_id) FILTER (WHERE span_status = 'ERROR') as error_count
-      FROM ${quoteStream(streamName)}
-      ${where}
+      SELECT SUM(traces) as trace_count, SUM(errors) as error_count
+      FROM (
+        SELECT approx_distinct(trace_id) as traces, 0 as errors
+        FROM ${stream}
+        ${where(LLM_SPAN_FILTER)}
+        UNION ALL
+        SELECT 0 as traces, approx_distinct(trace_id) as errors
+        FROM ${stream}
+        WHERE ${llmTraceErrorFilter(stream, andScope)}
+      )
     `);
     // A span without usage adds nothing to its trace's sums, so the grouping never reads it.
     const usageSql = compactSql(`
@@ -262,21 +298,16 @@ export function useLLMInsights() {
         SUM(cost) as total_cost
       FROM (
         SELECT trace_id,
-          ${traceUsageSum("gen_ai_usage_total_tokens")} as tokens,
-          ${traceUsageSum("gen_ai_usage_cost")} as cost
-        FROM ${quoteStream(streamName)}
-        ${scopeWhere(agent, streamName, extraFilter, usageSpanFilter(usageColumns))}
+          ${traceUsageSum(tokens)} as tokens,
+          ${traceUsageSum(cost)} as cost
+        FROM ${stream}
+        ${where(usageSpans)}
         GROUP BY trace_id
       )
     `);
 
-    const series: LLMSparklineSeries = {
-      cost: [],
-      tokens: [],
-      traces: [],
-      p95Micros: [],
-      errorRate: [],
-    };
+    const buckets: Record<string, unknown>[] = [];
+    const perTrace = new Map<unknown, Record<string, unknown>>();
     const totals = {
       requestCount: 0,
       traceCount: 0,
@@ -292,24 +323,8 @@ export function useLLMInsights() {
       endTime,
       (hits, replace) => {
         // Under streaming_aggs every batch is the whole series so far, so it replaces.
-        if (replace) {
-          for (const points of Object.values(series)) points.length = 0;
-          totals.requestCount = 0;
-        }
-        for (const row of hits) {
-          const traceCount = Number(row.trace_count) || 0;
-          const errorCount = Number(row.error_count) || 0;
-          const tokens = Number(row.total_tokens) || 0;
-          const cost = Number(row.total_cost) || 0;
-
-          series.tokens.push(tokens);
-          series.traces.push(traceCount);
-          series.p95Micros.push(Number(row.p95_duration) || 0);
-          series.cost.push(cost);
-          series.errorRate.push(traceCount > 0 ? (errorCount / traceCount) * 100 : 0);
-
-          totals.requestCount += Number(row.request_count) || 0;
-        }
+        if (replace) buckets.length = 0;
+        buckets.push(...hits);
       },
       size,
     );
@@ -321,7 +336,39 @@ export function useLLMInsights() {
       totals.totalTokens = Number(hits[0].total_tokens) || 0;
       totals.totalCost = Number(hits[0].total_cost) || 0;
     });
-    await Promise.all([histogram, counts, usage]);
+    const perTraceParts = executeQuery(
+      perTraceSql,
+      streamName,
+      startTime,
+      endTime,
+      (hits) => {
+        for (const row of hits) perTrace.set(row.ts, row);
+      },
+      size,
+    );
+    await Promise.all([histogram, counts, usage, perTraceParts]);
+
+    const series: LLMSparklineSeries = {
+      cost: [],
+      tokens: [],
+      traces: [],
+      p95Micros: [],
+      errorRate: [],
+    };
+    for (const row of buckets) {
+      const parts = perTrace.get(row.ts);
+      const traceCount = Number(row.trace_count) || 0;
+      const errorCount = Number(parts?.error_count) || 0;
+
+      series.tokens.push((Number(row.llm_tokens) || 0) + (Number(parts?.agent_tokens) || 0));
+      series.cost.push((Number(row.llm_cost) || 0) + (Number(parts?.agent_cost) || 0));
+      series.traces.push(traceCount);
+      series.p95Micros.push(Number(row.p95_duration) || 0);
+      // Capped: an errored span can fall in a later bucket than its trace's LLM spans.
+      series.errorRate.push(traceCount > 0 ? Math.min(100, (errorCount / traceCount) * 100) : 0);
+
+      totals.requestCount += Number(row.request_count) || 0;
+    }
 
     return { totals, series };
   }
