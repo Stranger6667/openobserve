@@ -92,8 +92,17 @@ describe("traceListSql", () => {
     expect(sql).toContain("HAVING max(CASE WHEN span_status = 'ERROR' THEN 1 ELSE 0 END) = 0");
   });
 
-  it("has no HAVING for a whole-window list", () => {
-    expect(traceListSql("s", { startTime: 0, endTime: 1 }, "")).not.toContain("HAVING");
+  // The traces and token bars count LLM traces, so their lists leave a mixed stream's other traces out.
+  it("lists only traces that hold an LLM span when there is no series", () => {
+    const llmTrace = "COUNT(*) FILTER (WHERE gen_ai_operation_name IS NOT NULL) > 0";
+    expect(traceListSql("s", { startTime: 0, endTime: 1 }, "")).toContain(`HAVING ${llmTrace}`);
+    expect(traceListSql("s", { startTime: 0, endTime: 1, errored: true }, "")).toContain(
+      `HAVING max(CASE WHEN span_status = 'ERROR' THEN 1 ELSE 0 END) = 1 AND ${llmTrace}`,
+    );
+    // An error message or tool series selects its own spans, which need not be LLM spans.
+    expect(
+      traceListSql("s", { startTime: 0, endTime: 1, seriesSql: "x", seriesValue: "v" }, ""),
+    ).not.toContain(llmTrace);
   });
 
   // The drawer costs a trace as the tiles do, agent-only traces included.

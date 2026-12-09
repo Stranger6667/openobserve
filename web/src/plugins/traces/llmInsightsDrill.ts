@@ -16,7 +16,12 @@
 // Filters are trace-level: a trace matches when any of its spans matches.
 
 import { TRACE_ERROR_SPANS_SQL, TRACE_ERRORED_SQL } from "./llmTraceOutcome";
-import { agentFallbackUsage, MODEL_SERIES_SQL, type LLMPanelDef } from "./config/llmInsightsPanels";
+import {
+  agentFallbackUsage,
+  LLM_SPAN_FILTER,
+  MODEL_SERIES_SQL,
+  type LLMPanelDef,
+} from "./config/llmInsightsPanels";
 import { ATTRIBUTION_COLUMNS, traceUsageSum } from "./llmAttribution";
 import { sqlLiteral } from "@/utils/query/sqlFilterBuilder";
 import { quoteStream } from "@/composables/firstEvent/confirmQuery";
@@ -87,6 +92,8 @@ export function traceListSql(stream: string, sel: TraceListSelection, scope: str
     having.push(`${TRACE_ERRORED_SQL} = ${sel.errored ? 1 : 0}`);
   }
   if (sel.agentOnly) having.push(`${agentFallbackUsage("gen_ai_usage_cost")} > 0`);
+  // A bar with no series counts LLM traces only.
+  if (!series) having.push(`COUNT(*) FILTER (WHERE ${LLM_SPAN_FILTER}) > 0`);
   return [
     "SELECT trace_id, MIN(_timestamp) AS ts, MAX(end_time) - MIN(start_time) AS duration_ns,",
     "FIRST_VALUE(gen_ai_input_messages ORDER BY start_time ASC)",
