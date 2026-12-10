@@ -931,7 +931,6 @@ import AnomalyOriginBanner from "@/components/alerts/AnomalyOriginBanner.vue";
 import type { FirstEventResult } from "@/composables/firstEvent/useFirstEventWatch";
 import LogsNoStreamState from "@/plugins/logs/LogsNoStreamState.vue";
 import { buildConditionsFilter, type FieldFirstSearch } from "@/utils/logs/fieldFirstSearch";
-import LogsErrorState from "@/plugins/logs/LogsErrorState.vue";
 import LogsNoFtsPanel from "@/plugins/logs/LogsNoFtsPanel.vue";
 import LogsMissingStreamBanner from "@/plugins/logs/LogsMissingStreamBanner.vue";
 import LogsAutoRunGuard from "@/plugins/logs/LogsAutoRunGuard.vue";
@@ -1077,7 +1076,8 @@ export default defineComponent({
     LogsDrillDownStreamSelect,
     DrilldownStreamRow,
     DrilldownDimensionList,
-    LogsErrorState,
+    // Shows only after a failed search.
+    LogsErrorState: defineAsyncComponent(() => import("@/plugins/logs/LogsErrorState.vue")),
     LogsAutoRunGuard,
     OBadge,
   },
