@@ -45,8 +45,9 @@ use o2_enterprise::enterprise::{
 use o2_openfga::meta::route_permissions::{ResolvedRoute, resolve_permission};
 use openobserve_api_common::extractors::Headers;
 use openobserve_core::{
+    ai_chat::grants::{TOOLSET_OBJECT_TYPE, permitted_toolsets},
     auth::{AuthExtractor, UserEmail, ai_caller, is_ofga_object_visible},
-    autoresolve::approve::{APPROVE_OBJECT_TYPE, permitted_connections, rbac_on},
+    authz::rbac_on,
 };
 use serde::Serialize;
 
@@ -983,7 +984,7 @@ pub(crate) fn admit_test(
 /// Ids and names only: listing never decrypts a toolset's secrets. Holds only the toolsets the
 /// caller may list, as the toolsets list does.
 async fn toolset_summaries(org_id: &str, user_id: &str) -> Vec<ToolsetSummary> {
-    let permitted = match permitted_connections(org_id, user_id, "LIST").await {
+    let permitted = match permitted_toolsets(org_id, user_id, "LIST").await {
         Ok(permitted) => permitted,
         Err(e) => {
             log::warn!(
@@ -996,7 +997,7 @@ async fn toolset_summaries(org_id: &str, user_id: &str) -> Vec<ToolsetSummary> {
         Ok(toolsets) => toolsets
             .into_iter()
             .filter(|(id, ..)| {
-                is_ofga_object_visible(org_id, APPROVE_OBJECT_TYPE, id, permitted.as_deref())
+                is_ofga_object_visible(org_id, TOOLSET_OBJECT_TYPE, id, permitted.as_deref())
             })
             .map(|(id, name, enabled)| ToolsetSummary { id, name, enabled })
             .collect(),
