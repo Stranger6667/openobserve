@@ -225,7 +225,7 @@ pub(crate) async fn load_tools(
 ) -> Result<Vec<McpEntry>, AutoResolveError> {
     let listed = org_ai_toolsets::list_described(org, MCP_KIND).await?;
     let keys = connection_keys(org, listed.iter().map(|(id, ..)| id)).await?;
-    load_listed(org, &listed, &keys, ids).await
+    load_listed(org, &listed, &keys, ids, None).await
 }
 
 /// The agent names of the org's toolsets among `ids`, by id: the keys plans and steps use.
@@ -500,6 +500,7 @@ async fn load_listed(
     listed: &[Listed],
     keys: &HashMap<String, String>,
     ids: &[String],
+    permitted: Option<&[String]>,
 ) -> Result<Vec<McpEntry>, AutoResolveError> {
     let mut chosen = Vec::with_capacity(ids.len());
     for id in ids
@@ -510,7 +511,7 @@ async fn load_listed(
             chosen.push(toolset);
         }
     }
-    tools_of(org, keys, chosen)
+    tools_of(org, keys, chosen, permitted)
 }
 
 /// The run's tools and the context extras, read once per turn; a planning turn also records
@@ -522,7 +523,16 @@ async fn turn_inputs(
     let run_ids = run_connection_ids(run)?;
     let listed = org_ai_toolsets::list_described(&run.org, MCP_KIND).await?;
     let keys = connection_keys(&run.org, listed.iter().map(|(id, ..)| id)).await?;
-    let mcps = load_listed(&run.org, &listed, &keys, &run_ids).await?;
+    // Each turn rechecks the run identity's GET, so a revoked grant drops its connection.
+    let grants = crate::ai_chat::grants::turn_grants(&run.org, &run.turn_identity).await;
+    let mcps = load_listed(
+        &run.org,
+        &listed,
+        &keys,
+        &run_ids,
+        grants.toolsets.as_deref(),
+    )
+    .await?;
     let permitted = planner_listable(run).await;
     let this_run = autoresolve_corrections::for_run(&run.org, &run.id).await?;
     let active = match &run.autoresolve_id {
@@ -690,8 +700,11 @@ fn tools_of(
     org: &str,
     mcp_keys: &HashMap<String, String>,
     chosen: Vec<OrgToolset>,
+    permitted: Option<&[String]>,
 ) -> Result<Vec<McpEntry>, AutoResolveError> {
-    let mcps = autoresolve_entries(org, mcp_keys, chosen);
+    let mcps = autoresolve_entries(org, mcp_keys, chosen, |id| {
+        crate::ai_chat::grants::is_toolset_permitted(org, id, permitted)
+    });
     if mcps.is_empty() {
         return Err(AutoResolveError::NoConnections);
     }
@@ -1462,7 +1475,7 @@ mod tests {
             .map(|(key, _)| key)
             .collect();
         assert_eq!(offered, ["postgres-type-1", "postgres-type-2"]);
-        let loaded = tools_of(ORG, &keys, vec![org[2].clone()]).unwrap();
+        let loaded = tools_of(ORG, &keys, vec![org[2].clone()], None).unwrap();
         assert_eq!(loaded[0].name, "postgres-type-2");
     }
 
@@ -1505,7 +1518,7 @@ mod tests {
                 .filter(|t| ids.contains(&t.id))
                 .cloned()
                 .collect();
-            let got = tools_of(ORG, &keys, chosen);
+            let got = tools_of(ORG, &keys, chosen, None);
             let names = got
                 .as_ref()
                 .ok()
