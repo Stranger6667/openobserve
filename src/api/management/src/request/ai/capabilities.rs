@@ -996,10 +996,14 @@ async fn toolset_summaries(org_id: &str, user_id: &str) -> Vec<ToolsetSummary> {
     match infra::table::org_ai_toolsets::list_names(org_id).await {
         Ok(toolsets) => toolsets
             .into_iter()
-            .filter(|(id, ..)| {
-                is_ofga_object_visible(org_id, TOOLSET_OBJECT_TYPE, id, permitted.as_deref())
+            .filter(|t| {
+                is_ofga_object_visible(org_id, TOOLSET_OBJECT_TYPE, &t.id, permitted.as_deref())
             })
-            .map(|(id, name, enabled)| ToolsetSummary { id, name, enabled })
+            .map(|t| ToolsetSummary {
+                id: t.id,
+                name: t.name,
+                enabled: t.enabled,
+            })
             .collect(),
         Err(e) => {
             log::warn!("[org_id:{org_id}] capabilities could not list AI toolsets: {e}");
