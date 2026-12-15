@@ -47,6 +47,7 @@ pub mod alert_states;
 pub mod alerts;
 pub mod anomaly_detection;
 pub mod autoresolve;
+pub mod autoresolve_case_entities;
 pub mod autoresolve_corrections;
 pub mod autoresolve_run_connections;
 pub mod autoresolve_runs;

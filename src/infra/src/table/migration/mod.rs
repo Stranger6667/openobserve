@@ -330,6 +330,7 @@ mod m20261231_000008_drop_old_secret_store;
 mod m20261231_000009_create_org_secrets;
 mod m20261231_000010_add_secret_backend_external_id;
 mod m20261231_000011_unique_realtime_pipeline_source;
+mod m20261231_000012_create_autoresolve_case_entities;
 /// Shared body of the two `folder_id` migrations above; not a migration itself.
 mod workflow_folder_id;
 
@@ -752,6 +753,12 @@ pub(crate) fn autoresolve_run_declined_by_migration_for_test()
     m20261231_000004_add_autoresolve_run_declined_by::Migration
 }
 
+#[cfg(any(test, feature = "test-utils"))]
+pub(crate) fn autoresolve_case_entities_migration_for_test()
+-> m20261231_000012_create_autoresolve_case_entities::Migration {
+    m20261231_000012_create_autoresolve_case_entities::Migration
+}
+
 /// Run the v1 run-pointer backfill over the current rows, for tests in any crate.
 #[cfg(any(test, feature = "test-utils"))]
 pub(crate) async fn backfill_v1_rca_pointer(db: &sea_orm::DatabaseConnection) -> Result<(), DbErr> {
@@ -1119,6 +1126,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261231_000009_create_org_secrets::Migration),
             Box::new(m20261231_000010_add_secret_backend_external_id::Migration),
             Box::new(m20261231_000011_unique_realtime_pipeline_source::Migration),
+            Box::new(m20261231_000012_create_autoresolve_case_entities::Migration),
         ]
     }
 }
@@ -1301,6 +1309,7 @@ mod tests {
         (194, "m20261231_000009_create_org_secrets"),
         (195, "m20261231_000010_add_secret_backend_external_id"),
         (196, "m20261231_000011_unique_realtime_pipeline_source"),
+        (197, "m20261231_000012_create_autoresolve_case_entities"),
     ];
 
     // Two branches that each claim the next version merge cleanly, so a reused number must fail

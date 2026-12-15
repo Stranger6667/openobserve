@@ -88,6 +88,7 @@ pub const COVERAGE: &[Coverage] = &[
     table("autoresolve_corrections", DB),
     table("autoresolve_run_connections", DB),
     table("autoresolve_runs", DB),
+    table("autoresolve_case_entities", DB),
     table("autoresolve_steps", DB),
     table("autoresolve", DB),
     table("advisor_configs", DB),

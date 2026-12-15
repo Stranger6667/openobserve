@@ -87,6 +87,7 @@ pub struct RunPatch {
     pub person_verdict: Option<Option<String>>,
     pub plan_history: Option<String>,
     pub declined_by: Option<String>,
+    pub trigger_context: Option<String>,
     pub updated_at_us: i64,
 }
 
@@ -116,6 +117,7 @@ impl RunPatch {
         let update = set(update, Column::PersonVerdict, self.person_verdict);
         let update = set(update, Column::PlanHistory, self.plan_history);
         let update = set(update, Column::DeclinedBy, self.declined_by);
+        let update = set(update, Column::TriggerContext, self.trigger_context);
         set(update, Column::EndedAtUs, self.ended_at_us)
     }
 }
@@ -506,6 +508,9 @@ pub async fn create_tables_for_tests(
         .up(&SchemaManager::new(db))
         .await?;
     crate::table::migration::autoresolve_run_declined_by_migration_for_test()
+        .up(&SchemaManager::new(db))
+        .await?;
+    crate::table::migration::autoresolve_case_entities_migration_for_test()
         .up(&SchemaManager::new(db))
         .await
 }

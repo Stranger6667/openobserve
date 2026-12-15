@@ -33,6 +33,7 @@ pub(crate) const ORG: &str = "acme";
 #[derive(Default)]
 pub(crate) struct RecordingTurns {
     pub planned: Mutex<usize>,
+    pub notes: Mutex<Vec<Option<String>>>,
     pub executed: Mutex<Vec<Vec<String>>>,
     pub checked: Mutex<Vec<String>>,
     pub cancelled: Mutex<Vec<String>>,
@@ -40,8 +41,9 @@ pub(crate) struct RecordingTurns {
 
 #[async_trait::async_trait]
 impl TurnLauncher for RecordingTurns {
-    async fn planning(&self, _run: &RunRow, _note: Option<&str>) -> Result<(), AutoResolveError> {
+    async fn planning(&self, _run: &RunRow, note: Option<&str>) -> Result<(), AutoResolveError> {
         *self.planned.lock().unwrap() += 1;
+        self.notes.lock().unwrap().push(note.map(str::to_string));
         Ok(())
     }
 

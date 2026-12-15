@@ -17,6 +17,7 @@ use sea_orm::{ConnectOptions, ConnectionTrait, Database, DatabaseConnection};
 use sea_orm_migration::{MigrationTrait, SchemaManager};
 
 use crate::table::migration::{
+    autoresolve_case_entities_migration_for_test as case_entities,
     autoresolve_corrections_migration_for_test as corrections,
     autoresolve_migration_for_test as migration,
     autoresolve_plan_history_migration_for_test as plan_history,
@@ -38,6 +39,7 @@ pub(crate) async fn backends() -> Vec<(&'static str, DatabaseConnection, Option<
         plan_history().up(&SchemaManager::new(db)).await.unwrap();
         run_incident().up(&SchemaManager::new(db)).await.unwrap();
         declined_by().up(&SchemaManager::new(db)).await.unwrap();
+        case_entities().up(&SchemaManager::new(db)).await.unwrap();
     }
     out
 }

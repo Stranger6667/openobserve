@@ -25,6 +25,7 @@ pub mod incident;
 pub mod live;
 pub mod plan;
 pub mod saved;
+pub mod siem_followup;
 mod slack;
 pub mod sweep;
 #[cfg(test)]
@@ -408,6 +409,7 @@ pub(crate) async fn transition_with<C: ConnectionTrait>(
 pub(crate) async fn after_transition(org: &str, run_id: &str, to: RunState) {
     if to.is_terminal() {
         evidence::finish_run(org, run_id).await;
+        siem_followup::on_run_ended(org, run_id, to);
     }
     notify_run_changed(org, run_id, to).await;
 }

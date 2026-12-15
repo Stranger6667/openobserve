@@ -209,7 +209,8 @@ pub type RwBTreeMap<K, V> = tokio::sync::RwLock<BTreeMap<K, V>>;
 // 194: create org_secrets and org_secret_backends, the secret store tables.
 // 195: add org_secret_backends.external_id for mapped AWS backends.
 // 196: one enabled user realtime pipeline per source stream, as a unique index.
-pub const DB_SCHEMA_VERSION: u64 = 196;
+// 197: create autoresolve_case_entities, the entities SIEM firings queue for AutoResolve runs.
+pub const DB_SCHEMA_VERSION: u64 = 197;
 pub const DB_SCHEMA_KEY: &str = "/db_schema_version/";
 
 // global version variables
@@ -3665,6 +3666,12 @@ pub struct Limit {
         help = "Never run the workflow HTTP worker on this node"
     )]
     pub workflow_hook_worker_disabled: bool,
+    #[env_config(
+        name = "O2_AUTORESOLVE_SIEM_FOLLOWUP_ENABLED",
+        default = true,
+        help = "Give every entity a SIEM firing brings to an open security case to a run of each AutoResolve the detection triggers. false starts runs only for firings that open a case."
+    )]
+    pub autoresolve_siem_followup_enabled: bool,
 }
 
 #[derive(Serialize, EnvConfig, Default)]
