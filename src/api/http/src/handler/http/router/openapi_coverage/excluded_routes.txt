@@ -177,6 +177,7 @@ PATCH /api/{org_id}/query_history/{id} | backend of the query history of the Log
 GET /api/{org_id}/ratelimit/api_modules | backend of the quota page; rate-limit skip list
 GET /api/{org_id}/ratelimit/module_list | backend of the quota page; rate-limit skip list
 GET /api/{org_id}/ratelimit/role_list | backend of the quota page; rate-limit skip list
+GET /api/{org_id}/ratelimit/roles | backend of the quota page; rate-limit skip list
 PUT /api/{org_id}/ratelimit/update | backend of the quota page; rate-limit skip list
 GET /api/{org_id}/security/access | backend of the Security (SIEM) pages, not a public API
 GET /api/{org_id}/security/allowlists | backend of the Security (SIEM) pages, not a public API
