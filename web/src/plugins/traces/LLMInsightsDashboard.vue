@@ -649,7 +649,11 @@ import {
   aiIntegrationByRoute,
   referredAiIntegration,
 } from "./llmInsightsEmptyState";
-import { LLM_INSIGHTS_PANELS, autoHistogramBucketMicros } from "./config/llmInsightsPanels";
+import {
+  LLM_INSIGHTS_PANELS,
+  LLM_SPAN_FILTER,
+  autoHistogramBucketMicros,
+} from "./config/llmInsightsPanels";
 import { kpiCache, selectionKey } from "./llmInsightsCache";
 import {
   largeStreamThreshold,
@@ -1350,13 +1354,18 @@ function onFilterToModel(model: string) {
 function openTraceListInTraces() {
   const sel = traceListSelection.value;
   if (!sel) return;
-  const where = [
-    scopeClause.value,
+  const series =
     sel.seriesSql && sel.seriesValue !== undefined
       ? `${sel.seriesSql} = ${sqlLiteral(sel.seriesValue)}`
-      : "",
-    // A span filter cannot say "no errored span in the trace", so OK traces open unfiltered.
+      : "";
+  const where = [
+    scopeClause.value,
+    series,
+    // A span filter cannot say "no errored span in the trace", so an OK bar opens its errored traces too.
     sel.errored ? "span_status = 'ERROR'" : "",
+    // A bar with no series counts LLM traces. Not for an errored bar: the errored span is often
+    // not an LLM span, and the Traces view runs no subquery to test its trace.
+    !series && !sel.errored && !sel.agentOnly ? LLM_SPAN_FILTER : "",
     // Nor "usage only on the agent span": the agent spans are where that usage is.
     sel.agentOnly ? "gen_ai_operation_name = 'invoke_agent'" : "",
   ]

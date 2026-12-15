@@ -1226,6 +1226,26 @@ describe("LLMInsightsDashboard — search filter", () => {
     expect(open).toHaveBeenCalledWith("/traces", "_blank");
     open.mockRestore();
   });
+
+  // A mixed stream's other traces are not in a traces or tokens bar, so Traces must not list them.
+  it("opens only LLM traces from a bar with no series", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const state = (wrapper.vm as any).$.setupState;
+    const opened = (selection: Record<string, unknown>) => {
+      state.traceListSelection = { startTime: 1, endTime: 2, ...selection };
+      state.openTraceListInTraces();
+      return b64DecodeUnicode((mockRouterResolve.mock.calls.at(-1) as any[])[0].query.query);
+    };
+
+    expect(opened({})).toBe("gen_ai_operation_name IS NOT NULL");
+    expect(opened({ errored: false })).toBe("gen_ai_operation_name IS NOT NULL");
+    // The errored span need not be an LLM span, and Traces cannot test its trace.
+    expect(opened({ errored: true })).toBe("span_status = 'ERROR'");
+    expect(opened({ agentOnly: true })).toBe("gen_ai_operation_name = 'invoke_agent'");
+    open.mockRestore();
+  });
 });
 
 describe("LLMInsightsDashboard — Total Cost tile", () => {
