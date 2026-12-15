@@ -5468,6 +5468,7 @@ export default defineComponent({
           setTimeout(() => {
             showExplainDialog.value = false;
             queryPlanMounted.value = false;
+            showErrorNotification(t("common.errorOccurred"));
             document
               .querySelector<HTMLElement>('[data-test="logs-search-bar-more-options-btn"]')
               ?.focus();
