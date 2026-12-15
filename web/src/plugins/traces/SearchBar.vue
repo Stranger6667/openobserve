@@ -1550,7 +1550,7 @@ export default defineComponent({
     const setSqlMode = (on: boolean) => {
       if (on === searchObj.meta.sqlMode) return;
       // A time change still waiting to search was made in the other mode.
-      triggerAbsoluteQueryDebounced.cancel();
+      cancelPendingDateRun();
       if (on && searchObj.meta.searchMode !== "spans") {
         sqlSwitchKey.value++;
         moreMenuOpen.value = false;
@@ -1593,14 +1593,8 @@ export default defineComponent({
       if (autoRunOn()) emit("searchdata");
     }, 2500);
 
-    // Automatic searches can also supersede a queued picker edit.
-    watch(
-      () => props.isLoading,
-      (loading) => {
-        if (loading) triggerAbsoluteQueryDebounced.cancel();
-      },
-    );
-    onBeforeUnmount(() => triggerAbsoluteQueryDebounced.cancel());
+    const cancelPendingDateRun = () => triggerAbsoluteQueryDebounced.cancel();
+    onBeforeUnmount(cancelPendingDateRun);
 
     const updateDateTime = async (value: object) => {
       if (router.currentRoute.value.name !== "traces") return;
@@ -2238,7 +2232,7 @@ export default defineComponent({
       emit,
       updateQueryValue,
       updateDateTime,
-      cancelPendingDateRun: triggerAbsoluteQueryDebounced.cancel,
+      cancelPendingDateRun,
       downloadLogs,
       createAlertDisabledReason,
       createAlertNote,
