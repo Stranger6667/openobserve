@@ -43,7 +43,8 @@ import i18n, {
 } from "@/locales";
 import enMessages from "@/locales/languages/en-US.json";
 import enSecurityMessages from "@/locales/languages/security/en-US.json";
-import entryMessages from "@/locales/languages/en-US.json?without=serviceVersions,autoresolve,starterPacks,aiToolset,aiMemory,alertCalibration,statusPages,slackApp,deviceSources,cicdSources,dbmSources,correlation,telemetryAdvisor,secrets";
+import entryMessages from "@/locales/languages/en-US.json?split";
+import sectionLoaders from "virtual:locale-section-loaders";
 
 const withNavigatorLanguage = (language: string, assertion: () => void) => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "language");
@@ -110,12 +111,13 @@ describe("locale registry stays in sync", () => {
     expect(entryMessages).not.toHaveProperty("correlation");
     expect(entryMessages).not.toHaveProperty("telemetryAdvisor");
     expect(entryMessages).not.toHaveProperty("secrets");
+    // setupTests merges the whole file, so start again from what the entry ships.
+    i18n.global.setLocaleMessage("en-us", structuredClone(entryMessages) as never);
+    expect(i18n.global.getLocaleMessage("en-us")).not.toEqual(enMessages);
     await loadLazyLocaleBlocks();
-    // setupTests merges the Security namespace into en-us as well.
-    expect(i18n.global.getLocaleMessage("en-us")).toEqual({
-      ...enMessages,
-      ...enSecurityMessages,
-    });
+    for (const load of Object.values(sectionLoaders)) await load!();
+    expect(i18n.global.getLocaleMessage("en-us")).toEqual(enMessages);
+    i18n.global.mergeLocaleMessage("en-us", enSecurityMessages);
   });
 });
 
