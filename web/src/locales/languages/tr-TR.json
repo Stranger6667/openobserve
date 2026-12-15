@@ -19264,6 +19264,7 @@
       "matchAllEmpty": {
         "title": "Span bulunamadı",
         "description": "Seçilen pencerede bu sorguyla hiçbir şey eşleşmedi. Akışta dolu tam metin alanı olmayabilir, bu yüzden match_all'ın arayacağı bir şey olmayabilir.",
+        "descriptionNoMatch": "Seçili pencerede bu sorguyla hiçbir şey eşleşmedi. match_all yalnızca tam metin alanlarını arar, bu nedenle metin başka bir alanda olabilir.",
         "searchOneField": "Bunun yerine tek bir alanda arama yap",
         "searchOneFieldDesc": "{call} çalıştırır"
       },
@@ -19314,6 +19315,7 @@
         "qualify": "QUALIFY",
         "outerWhere": "dış WHERE",
         "bothSidesWhere": "her iki tarafı kapsayan WHERE",
+        "rightWhere": "Birleştirilmiş tablodaki WHERE",
         "join": "JOIN"
       }
     },

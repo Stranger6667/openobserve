@@ -19264,6 +19264,7 @@
       "matchAllEmpty": {
         "title": "Keine Spans gefunden",
         "description": "Im ausgewählten Zeitfenster passte nichts zu dieser Abfrage. Möglicherweise hat der Stream keine befüllten Volltextfelder, sodass match_all nichts zu durchsuchen hat.",
+        "descriptionNoMatch": "Im ausgewählten Zeitraum hat nichts diese Abfrage getroffen. match_all durchsucht nur Volltextfelder, daher könnte der Text in einem anderen Feld stehen.",
         "searchOneField": "Stattdessen ein einzelnes Feld durchsuchen",
         "searchOneFieldDesc": "Führt {call} aus"
       },
@@ -19314,6 +19315,7 @@
         "qualify": "QUALIFY",
         "outerWhere": "äußeres WHERE",
         "bothSidesWhere": "WHERE auf beiden Seiten",
+        "rightWhere": "WHERE auf der verbundenen Tabelle",
         "join": "Join"
       }
     },
